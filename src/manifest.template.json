@@ -29,7 +29,7 @@
       { "id": "storage", "version": "^1.0.0", "optional": false, "scopes": {} },
       { "id": "clipboard", "version": "^1.0.0", "optional": false, "scopes": {} },
       { "id": "file.import", "version": "^1.0.0", "optional": false, "scopes": { "mimeTypes": ["application/json", "text/plain"], "maxBytes": 33554432 } },
-      { "id": "file.export", "version": "^1.0.0", "optional": false, "scopes": { "mimeTypes": ["application/json"], "maxBytes": 33554432 } },
+      { "id": "file.export", "version": "^1.0.0", "optional": false, "scopes": { "gallery": true, "mimeTypes": ["application/json", "image/png"], "maxBytes": 33554432 } },
       { "id": "scheduler", "version": "^1.0.0", "optional": false, "scopes": {} },
       {
         "id": "network.request", "version": "^1.0.0", "optional": false,

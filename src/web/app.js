@@ -5,7 +5,7 @@
   const operationReports=createOperationReporter(ats);
   let mihoyoLoginOperation=null;
   const empty=game=>({formatVersion:1,game,accounts:[],records:[],poolSyncState:[]});
-  const state={page:'概览',directory:{hk4e:[],hkrpg:[]},datasets:{hk4e:empty('hk4e'),hkrpg:empty('hkrpg')},settings:{formatVersion:1,preferences:{}},selected:null,snapshot:null,link:null,query:'',pool:'all',rarity:0,busy:false,mihoyoCookie:null,mihoyoRoles:[],mihoyoRolesLoaded:false,mihoyoQr:null,mihoyoQrStatus:'',pendingDelete:null,recordPage:0,overviewPool:null,overviewScroll:{},acquireSource:'link',linkDraft:'',logGame:null,logRange:0,pendingLogout:false,syncMode:null,syncProgress:'',lastSync:null};
+  const state={page:'概览',directory:{hk4e:[],hkrpg:[]},datasets:{hk4e:empty('hk4e'),hkrpg:empty('hkrpg')},settings:{formatVersion:1,preferences:{}},selected:null,snapshot:null,link:null,query:'',pool:'all',rarity:0,busy:false,mihoyoCookie:null,mihoyoRoles:[],mihoyoRolesLoaded:false,mihoyoLocal:false,mihoyoQr:null,mihoyoQrStatus:'',pendingDelete:null,recordPage:0,overviewPool:null,overviewScroll:{},acquireSource:'link',linkDraft:'',logGame:null,logRange:0,pendingLogout:false,syncMode:null,syncProgress:'',lastSync:null};
   Object.assign(state,{view:null,detailFilter:'all',analysisDraft:null,exportKeys:[],importKeys:[],transferResult:null,deleteKeys:[],accountDraft:null,entryAccountKey:null});
   let pendingWidgetEntry=null,handledWidgetEntry=null;
   state.distributionFilter={mode:"month",resources:[],pools:[]};state.recordDrill=null;let distributionDraft=null;
@@ -304,7 +304,7 @@
   function renderRecords(){ui.content.innerHTML=gachaViews.records(state);}
   function renderAcquire(){
     const roles=state.mihoyoRoles.filter(role=>role.game==='hk4e'),game=state.logGame||state.selected?.game||'hk4e';
-    ui.content.innerHTML=`<section class="card acquire-link" id="link-panel"><div class="link-heading"><span class="link-step">${state.link?'链接已准备':'准备链接'}</span><h2>${state.link?gachaModel.games[state.link.game].label+'记录':'获取抽卡记录'}</h2><p id="link-status" class="supporting">${esc(linkStatus())}</p></div>${state.link?'':`<textarea id="link" class="acquire-input" rows="2" aria-label="抽卡链接" placeholder="粘贴或输入完整抽卡链接">${esc(state.linkDraft)}</textarea>`}<div class="actions link-actions"><button id="sync">获取新记录</button><button id="sync-full" class="secondary">刷新全部记录</button></div><div class="link-secondary"><button id="clipboard" class="text-button">${state.link?'粘贴新链接':'从剪贴板粘贴'}</button>${state.link?'<button id="copy" class="text-button">复制链接</button><button id="clear-link" class="text-button">清除链接</button>':''}</div><p id="sync-progress" class="sync-progress" role="status" ${state.syncMode?'':'hidden'}>${esc(state.syncProgress)}</p>${state.lastSync?`<div class="sync-result"><div><strong>${state.lastSync.mode==='full'?'完整刷新完成':'增量获取完成'}</strong><span class="supporting">${esc(state.lastSync.time)} · 账号 ${esc(state.lastSync.uid)}</span></div><div class="sync-metrics"><span>新增 <strong>${state.lastSync.inserted}</strong> 条</span><span>检查 ${state.lastSync.scanned} 条</span><button id="view-records" class="text-button">查看记录</button></div></div>`:''}<details class="sync-help"><summary>两种获取方式有什么区别？</summary><p class="supporting">增量会回看近期批次；完整刷新扫描该账号各卡池的接口可见历史。两者均按卡池和记录 ID 合并，保留本地历史。链接在本机加密缓存，明确失效或手动清除后删除，不会自动获取记录。</p></details></section><section class="card" id="acquire-log"><h3>从设备日志获取</h3><p class="supporting">在游戏或云游戏 App 中打开抽卡历史，加载完成后返回查找。</p><div class="acquire-options"><label>游戏<select id="log-game" class="acquire-input">${[['hk4e','原神'],['hkrpg','星穹铁道']].map(([id,title])=>`<option value="${id}" ${game===id?'selected':''}>${title}</option>`).join('')}</select></label></div><div class="actions"><button id="find-log" class="secondary">查找链接</button></div><p class="supporting">需要 Shizuku 已运行并授权。只能搜索系统仍保留的日志，不支持在浏览器中打开的云游戏网页版。查不到时可改为粘贴链接。</p></section><section class="card" id="acquire-mihoyo"><div class="section"><div><h3>米游社账号</h3><p class="supporting">仅支持国服原神；星铁请使用设备日志或粘贴链接。</p></div></div>${state.mihoyoCookie?'<p class="supporting">已保存登录状态</p>':'<p>扫码登录后，选择角色获取链接。</p>'}${state.mihoyoQr?`<div id="mihoyo-qr" class="qr"></div><p>${esc(state.mihoyoQrStatus||'等待扫码确认')}</p><button id="mihoyo-cancel" class="secondary">取消扫码</button>`:''}${roles.map((role,index)=>`<div class="role"><div><h3>${esc(role.nickname||'原神角色')}</h3><p class="supporting">${esc(role.regionName)} · ${esc(role.uid)} · ${role.level} 级</p></div><button class="mihoyo-role" data-index="${index}">获取链接</button></div>`).join('')}<div class="actions">${state.mihoyoCookie?'<button id="mihoyo-roles" class="secondary">刷新角色</button>':''}<button id="mihoyo-login" class="secondary">${state.mihoyoCookie?'重新扫码':'扫码登录'}</button>${state.mihoyoCookie?'<button id="mihoyo-logout" class="secondary danger">退出账号</button>':''}</div>${state.pendingLogout?'<div class="logout-confirm"><p>退出后会删除本机保存的米游社登录状态，抽卡记录会保留。</p><div class="actions"><button id="confirm-logout" class="secondary danger">确认退出</button><button id="cancel-logout" class="text-button">取消</button></div></div>':''}</section>`;
+    ui.content.innerHTML=`<section class="card acquire-link" id="link-panel"><div class="link-heading"><span class="link-step">${state.link?'链接已准备':'准备链接'}</span><h2>${state.link?gachaModel.games[state.link.game].label+'记录':'获取抽卡记录'}</h2><p id="link-status" class="supporting">${esc(linkStatus())}</p></div>${state.link?'':`<textarea id="link" class="acquire-input" rows="2" aria-label="抽卡链接" placeholder="粘贴或输入完整抽卡链接">${esc(state.linkDraft)}</textarea>`}<div class="actions link-actions"><button id="sync">获取新记录</button><button id="sync-full" class="secondary">刷新全部记录</button></div><div class="link-secondary"><button id="clipboard" class="text-button">${state.link?'粘贴新链接':'从剪贴板粘贴'}</button>${state.link?'<button id="copy" class="text-button">复制链接</button><button id="clear-link" class="text-button">清除链接</button>':''}</div><p id="sync-progress" class="sync-progress" role="status" ${state.syncMode?'':'hidden'}>${esc(state.syncProgress)}</p>${state.lastSync?`<div class="sync-result"><div><strong>${state.lastSync.mode==='full'?'完整刷新完成':'增量获取完成'}</strong><span class="supporting">${esc(state.lastSync.time)} · 账号 ${esc(state.lastSync.uid)}</span></div><div class="sync-metrics"><span>新增 <strong>${state.lastSync.inserted}</strong> 条</span><span>检查 ${state.lastSync.scanned} 条</span><button id="view-records" class="text-button">查看记录</button></div></div>`:''}<details class="sync-help"><summary>两种获取方式有什么区别？</summary><p class="supporting">增量会回看近期批次；完整刷新扫描该账号各卡池的接口可见历史。两者均按卡池和记录 ID 合并，保留本地历史。链接在本机加密缓存，明确失效或手动清除后删除，不会自动获取记录。</p></details></section><section class="card" id="acquire-log"><h3>从设备日志获取</h3><p class="supporting">在游戏或云游戏 App 中打开抽卡历史，加载完成后返回查找。</p><div class="acquire-options"><label>游戏<select id="log-game" class="acquire-input">${[['hk4e','原神'],['hkrpg','星穹铁道']].map(([id,title])=>`<option value="${id}" ${game===id?'selected':''}>${title}</option>`).join('')}</select></label></div><div class="actions"><button id="find-log" class="secondary">查找链接</button></div><p class="supporting">需要 Shizuku 已运行并授权。只能搜索系统仍保留的日志，不支持在浏览器中打开的云游戏网页版。查不到时可改为粘贴链接。</p></section><section class="card" id="acquire-mihoyo"><div class="section"><div><h3>米游社账号</h3><p class="supporting">仅支持国服原神；星铁请使用设备日志或粘贴链接。</p></div></div>${state.mihoyoCookie?'<p class="supporting">已保存登录状态</p>':'<p>扫码登录后，选择角色获取链接。</p>'}${state.mihoyoQr?`<div id="mihoyo-qr" class="qr"></div><p>${esc(state.mihoyoQrStatus||'等待扫码确认')}</p><p class="supporting">保存后，在米游社扫一扫中从相册选取。请勿分享登录码，用后删除。</p><div class="actions"><button id="mihoyo-save" ${savingQr?'disabled':''}>保存到相册</button><button id="mihoyo-cancel" class="secondary">取消扫码</button></div>`:''}${state.mihoyoLocal&&roles.length?'<p class="supporting">未能读取绑定角色。下方为本机记录，请仅选择当前米游社账号的角色，获取时由米游社验证。</p>':''}${roles.map((role,index)=>`<div class="role"><div><h3>${esc(role.nickname||'原神角色')}</h3><p class="supporting">${esc(role.regionName)} · ${esc(role.uid)}${role.level?' · '+role.level+' 级':''}</p></div><button class="mihoyo-role" data-index="${index}">获取链接</button></div>`).join('')}<div class="actions">${state.mihoyoCookie?'<button id="mihoyo-roles" class="secondary">刷新角色</button>':''}<button id="mihoyo-login" class="secondary">${state.mihoyoCookie?'重新扫码':'扫码登录'}</button>${state.mihoyoCookie?'<button id="mihoyo-logout" class="secondary danger">退出账号</button>':''}</div>${state.pendingLogout?'<div class="logout-confirm"><p>退出后会删除本机保存的米游社登录状态，抽卡记录会保留。</p><div class="actions"><button id="confirm-logout" class="secondary danger">确认退出</button><button id="cancel-logout" class="text-button">取消</button></div></div>':''}</section>`;
     organizeAcquireSources();
   }
   function organizeAcquireSources(){
@@ -404,6 +404,7 @@
     byId('find-log')?.addEventListener('click',()=>fromLogs(byId('log-game').value));
     byId('log-game')?.addEventListener('change',event=>{state.logGame=event.target.value;});
     byId('log-range')?.addEventListener('change',event=>{state.logRange=Number(event.target.value);setPreference('log-lookback-minutes','int',state.logRange);saveSettings().catch(error=>notice(error.message,'danger'));});
+    byId('mihoyo-save')?.addEventListener('click',saveMihoyoQr);
     byId('mihoyo-login')?.addEventListener('click',startMihoyoLogin);byId('mihoyo-cancel')?.addEventListener('click',cancelMihoyoLogin);
     byId('mihoyo-roles')?.addEventListener('click',()=>loadMihoyoRoles(state.mihoyoCookie,true));byId('mihoyo-logout')?.addEventListener('click',()=>{state.pendingLogout=true;render();});
     byId('confirm-logout')?.addEventListener('click',logoutMihoyo);byId('cancel-logout')?.addEventListener('click',()=>{state.pendingLogout=false;render();});
@@ -442,6 +443,36 @@
   function readLink(raw){try{state.link=gachaModel.parseLink(raw);state.linkDraft='';state.lastSync=null;cachePreparedLink();notice(`${gachaModel.games[state.link.game].label}链接已就绪，点击“获取新记录”开始`,'success');render();focusLink();}catch(error){notice(error.message,'danger');}}
   function focusLink(){requestAnimationFrame(()=>byId('link-panel')?.scrollIntoView({block:'start',behavior:'smooth'}));}
   async function fromLogs(game){const operation=operationReports.start('查找设备抽卡链接');setBusy(true);try{state.link=await gachaNetwork.fromSystemLogs(game,0);await cachePreparedLink();operation.success('链接已准备好，可继续获取记录');state.acquireSource='link';state.linkDraft='';state.lastSync=null;notice('链接已就绪，点击“获取新记录”开始','success');render();focusLink();}catch(error){operation.fail();notice(error.message,'danger');}finally{setBusy(false);}}
+  let savingQr=false;
+  async function saveMihoyoQr(){
+    const session=state.mihoyoQr;
+    if(!session||savingQr)return;
+    if(Date.now()>=session.expiresAt){notice('二维码已过期，请重新扫码','danger');return;}
+    savingQr=true;
+    const button=byId('mihoyo-save');if(button)button.disabled=true;
+    const blobId='export.mihoyo-qr';
+    try{
+      const code=qrcode(0,'M');code.addData(session.loginUrl);code.make();
+      const canvas=document.createElement('canvas'),cell=10;
+      canvas.width=canvas.height=(code.getModuleCount()+8)*cell;
+      const ctx=canvas.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.translate(4*cell,4*cell);code.renderTo2dContext(ctx,cell);
+      const png=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+      if(!png)throw Error('PNG');
+      if(state.mihoyoQr!==session)return;
+      await ats.writeBlob(blobId,new Uint8Array(await png.arrayBuffer()));
+      if(state.mihoyoQr!==session)return;
+      const result=await ats.call('file.export.save',{blobId,fileName:'米游社登录码.png',mimeType:'image/png',destination:'gallery'},600000);
+      if(state.mihoyoQr!==session||result?.cancelled||result?.canceled)return;
+      if(!result?.saved)throw Error('save');
+      notice(result.destination==='gallery'?'已保存到相册，请用米游社扫一扫选取':'已保存，请在米游社扫一扫中从相册选取','success');
+    }catch(error){
+      if(state.mihoyoQr===session&&error.code!=='CANCELLED')notice('保存失败，请检查插件的保存文件权限','danger');
+    }finally{
+      await ats.call('storage.blob.delete',{id:blobId}).catch(()=>{});
+      savingQr=false;const current=byId('mihoyo-save');if(current)current.disabled=false;
+    }
+  }
   function renderMihoyoQr(){const target=byId('mihoyo-qr');if(!target||!state.mihoyoQr||typeof qrcode!=='function')return;try{const code=qrcode(0,'M');code.addData(state.mihoyoQr.loginUrl);code.make();target.innerHTML=code.createSvgTag({cellSize:5,margin:2,scalable:true});}catch(_){target.textContent='二维码生成失败，请重新创建';}}
   async function persistMihoyo(cookie){state.mihoyoCookie=cookie;await ats.call('storage.secret.set',{datasetId:'mihoyo-session',key:'cookie',value:cookie});await ats.writeDataset('mihoyo-session',encoder.encode(JSON.stringify({formatVersion:1,session:cookie})));}
   function cancelMihoyoLogin(){mihoyoLoginOperation?.cancel();mihoyoLoginOperation=null;state.mihoyoQr=null;state.mihoyoQrStatus='';render();}
@@ -455,15 +486,32 @@
     const session=state.mihoyoQr,operation=mihoyoLoginOperation;if(!session)return;
     try{
       const result=await mihoyo.pollQrSession(session);if(state.mihoyoQr!==session)return;
-      if(result.status==='Confirmed'){await persistMihoyo(result.cookie);operation?.success('登录状态已保存');if(mihoyoLoginOperation===operation)mihoyoLoginOperation=null;state.mihoyoQr=null;state.mihoyoQrStatus='';await loadMihoyoRoles(result.cookie);return;}
+      if(result.status==='Confirmed'){state.mihoyoRoles=[];state.mihoyoRolesLoaded=false;state.mihoyoLocal=false;await persistMihoyo(result.cookie);operation?.success('登录状态已保存');if(mihoyoLoginOperation===operation)mihoyoLoginOperation=null;state.mihoyoQr=null;state.mihoyoQrStatus='';await loadMihoyoRoles(result.cookie);return;}
       state.mihoyoQrStatus=result.status==='Scanned'?'已扫码，请在米游社中确认登录':'等待米游社扫码确认';render();setTimeout(pollMihoyoLogin,1500);
     }catch(error){if(state.mihoyoQr!==session)return;operation?.fail();if(mihoyoLoginOperation===operation)mihoyoLoginOperation=null;state.mihoyoQr=null;state.mihoyoQrStatus='';notice(error.message,'danger');render();}
   }
+  function showLocalMihoyoRoles(){
+    state.mihoyoRoles=accounts().filter(a=>a.game==='hk4e'&&/^[1-5][0-9]{8}$/.test(a.uid)&&(!a.region||['cn_gf01','cn_qd01'].includes(a.region))).map(a=>{
+      const region=a.region||(a.uid.startsWith('5')?'cn_qd01':'cn_gf01');
+      return {uid:a.uid,game:'hk4e',gameBiz:'hk4e_cn',region,regionName:region==='cn_qd01'?'世界树':'天空岛',nickname:'本机原神记录'};
+    });
+    state.mihoyoLocal=state.mihoyoRoles.length>0;
+    state.mihoyoRolesLoaded=false;
+    render();
+    return state.mihoyoLocal;
+  }
   async function loadMihoyoRoles(rawCookie,reportOperation=false){
     if(!rawCookie?.trim()){notice('请先扫码登录','danger');return;}
+    if(!reportOperation&&state.mihoyoLocal&&rawCookie===state.mihoyoCookie&&showLocalMihoyoRoles())return;
     const operation=reportOperation?operationReports.start('刷新米游社角色'):null;setBusy(true);
-    try{const result=await mihoyo.loadRoles(rawCookie);await persistMihoyo(result.cookie);operation?.success('角色资料已更新');state.mihoyoRoles=result.roles;state.mihoyoRolesLoaded=true;notice('已读取米游社角色；国服原神角色可直接生成链接','success');render();}
-    catch(error){operation?.fail();notice(error.message,'danger');}finally{setBusy(false);}
+    try{const result=await mihoyo.loadRoles(rawCookie);await persistMihoyo(result.cookie);operation?.success('角色资料已更新');state.mihoyoLocal=false;state.mihoyoRoles=result.roles;state.mihoyoRolesLoaded=true;notice('已读取米游社角色；国服原神角色可直接生成链接','success');render();}
+    catch(error){
+      operation?.fail();
+      if(error.retcode===-100&&rawCookie===state.mihoyoCookie){
+        if(showLocalMihoyoRoles()&&!reportOperation)return;
+      }
+      notice(error.message,'danger');
+    }finally{setBusy(false);}
   }
   async function useMihoyoRole(index){
     const role=state.mihoyoRoles.filter(item=>item.game==='hk4e')[index];if(!role||!state.mihoyoCookie)return;
@@ -473,7 +521,7 @@
   }
   async function logoutMihoyo(){
     const operation=operationReports.start('退出米游社登录');setBusy(true);
-    try{state.pendingLogout=false;state.mihoyoCookie=null;state.mihoyoRoles=[];state.mihoyoRolesLoaded=false;state.mihoyoQr=null;mihoyoLoginOperation?.cancel();mihoyoLoginOperation=null;await ats.call('storage.secret.delete',{datasetId:'mihoyo-session',key:'cookie'});await ats.call('storage.dataset.delete',{datasetId:'mihoyo-session'});operation.success('本机登录状态已删除，抽卡记录保留');notice('已退出米游社并删除本机登录状态','success');render();}
+    try{state.pendingLogout=false;state.mihoyoCookie=null;state.mihoyoLocal=false;state.mihoyoRoles=[];state.mihoyoRolesLoaded=false;state.mihoyoQr=null;mihoyoLoginOperation?.cancel();mihoyoLoginOperation=null;await ats.call('storage.secret.delete',{datasetId:'mihoyo-session',key:'cookie'});await ats.call('storage.dataset.delete',{datasetId:'mihoyo-session'});operation.success('本机登录状态已删除，抽卡记录保留');notice('已退出米游社并删除本机登录状态','success');render();}
     catch(error){operation.fail();notice(error.message,'danger');}finally{setBusy(false);}
   }
   async function sync(mode='incremental') {

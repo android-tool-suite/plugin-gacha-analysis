@@ -3,10 +3,14 @@
   const X4_SALT = 'xV8v4Qu54lUKrEYFZkJhB8cuOh9Asafs';
   const LK2_SALT = 'd9200c846b10886e8c874fc33c8f308b';
   const TOKEN_API = 'https://api-takumi.mihoyo.com/auth/api/getMultiTokenByLoginTicket';
-  const COOKIE_TOKEN_API = 'https://passport-api.mihoyo.com/account/auth/api/getCookieAccountInfoBySToken';
+  const ROLE_APP_VERSION = '2.119.2';
+  const ROLE_APP_SALT = '24cf11fb14a84f0683e7cadf7c788ba2';
   const QR_CREATE_API = 'https://passport-api.mihoyo.com/account/ma-cn-passport/app/createQRLogin';
   const QR_STATUS_API = 'https://passport-api.mihoyo.com/account/ma-cn-passport/app/queryQRLoginStatus';
-  const ROLE_API = 'https://api-takumi.mihoyo.com/binding/api/getUserGameRolesByCookie';
+  const ROLE_API = 'https://api-takumi.miyoushe.com/binding/api/getUserGameRolesByStoken';
+  const WEB_ROLE_API = 'https://api-takumi.mihoyo.com/binding/api/getUserGameRolesByCookie';
+  const EXCHANGE_API = 'https://passport-api.mihoyo.com/account/ma-cn-session/app/exchange';
+  const PASSPORT_SALT = 'JwYDpKvLj6MrMqqYU6jTKF17KNO2PXoS';
   const AUTHKEY_API = 'https://api-takumi.miyoushe.com/binding/api/genAuthKey';
 
   function randomHex(length) {
@@ -116,7 +120,11 @@
       throw new Error(`${action}返回了无法识别的数据（HTTP ${response.status}）`);
     }
     if (response.status < 200 || response.status >= 300) throw new Error(`${action}失败（HTTP ${response.status}）`);
-    if (Number(root.retcode) !== 0) throw new Error(`${action}失败（${root.retcode}）：${root.message || '未知错误'}`);
+    if (Number(root.retcode) !== 0) {
+      const error = new Error(`${action}失败（${root.retcode}）：${root.message || '未知错误'}`);
+      error.retcode = Number(root.retcode);
+      throw error;
+    }
     return root;
   }
 
@@ -124,7 +132,10 @@
     return {
       'User-Agent': 'HYPContainer/1.3.3.182',
       'x-rpc-device_id': deviceId,
-      'x-rpc-app_id': 'ddxf5dufpuyo',
+      'x-rpc-app_id': 'ddxf5qt290cg',
+      'x-rpc-game_biz': 'hyp_cn',
+      'x-rpc-sdk_version': '2.55.2',
+      'x-rpc-language': 'zh-cn',
       'x-rpc-client_type': '3'
     };
   }
@@ -165,12 +176,16 @@
     const data = check(response, '查询米游社扫码状态').data || {};
     if (data.status !== 'Confirmed') return { status: data.status || 'Created' };
     const user = data.user_info || {};
-    const token = (data.tokens || []).find(item => item && item.token);
-    if (!user.aid || !token?.token) throw new Error('米游社扫码登录未返回完整凭据');
+    const tokens = (data.tokens || []).filter(item => item?.token);
+    const token = tokens.find(item => Number(item.token_type) === 1)
+      || tokens.find(item => item.token_type == null && String(item.name).toLowerCase() === 'stoken')
+      || (tokens.length === 1 && tokens[0].token_type == null && !tokens[0].name ? tokens[0] : null);
+    if (!user.aid || !user.mid || !token) throw new Error('米游社扫码登录未返回完整凭据');
     return {
       status: 'Confirmed',
       cookie: cookieText({
         stoken: token.token,
+        qr_device_id: session.deviceId,
         stuid: user.aid,
         account_id: user.aid,
         account_id_v2: user.aid,
@@ -180,16 +195,41 @@
     };
   }
 
+  async function loadWebRoles(accountId, stoken, mid, deviceId) {
+    // Exchange only for a web LToken. Never persist it or forward the QR token to the web endpoint.
+    const body = JSON.stringify({ dst_token_type: 2, mid, src_token: { token_type: 1, token: stoken } });
+    const response = await ats.request(EXCHANGE_API, {
+      method: 'POST', body,
+      headers: {
+        ...qrHeaders(deviceId),
+        'Content-Type': 'application/json; charset=UTF-8',
+        DS: createDs('POST', {}, body, PASSPORT_SALT, false, { random: randomAlphaNumeric(6) })
+      }
+    });
+    const data = check(response, '换取网页角色凭据').data;
+    const token = data?.token;
+    if (Number(token?.token_type) !== 2 || !token.token ||
+        (data.user_info?.aid && String(data.user_info.aid) !== String(accountId)) ||
+        (data.user_info?.mid && data.user_info.mid !== mid)) {
+      throw new Error('米游社未返回匹配当前账号的网页角色凭据');
+    }
+    const cookies = {
+      ltuid: accountId, ltoken: token.token,
+      ltuid_v2: accountId, ltmid_v2: mid, ltoken_v2: token.token
+    };
+    return check(await ats.request(WEB_ROLE_API, {
+      headers: requestHeaders(cookies, { deviceId, deviceFp: randomHex(13) })
+    }), '通过网页读取游戏角色');
+  }
+
   async function loadRoles(rawCookie) {
     const cookies = parseCookie(rawCookie);
-    const deviceId = randomHex(32);
-    const deviceFp = randomHex(13);
-    let accountId = cookies.account_id || cookies.account_id_v2 || cookies.stuid || cookies.login_uid || cookies.ltuid_v2;
+    const accountId = cookies.account_id || cookies.account_id_v2 || cookies.stuid || cookies.login_uid || cookies.ltuid_v2;
     if (!accountId) throw new Error('登录信息缺少账号 ID，请重新登录后再试');
     if (!cookies.stoken && !cookies.stoken_v2) {
       if (!cookies.login_ticket) throw new Error('当前登录信息不能换取账号令牌，请重新扫码登录');
       const values = { login_ticket: cookies.login_ticket, token_types: '3', uid: accountId };
-      const response = await ats.request(`${TOKEN_API}?${query(values)}`, { headers: requestHeaders({}, { query: values, deviceId, deviceFp }) });
+      const response = await ats.request(`${TOKEN_API}?${query(values)}`, { headers: requestHeaders({}, { query: values, deviceId: randomHex(32), deviceFp: randomHex(13) }) });
       const root = check(response, '换取账号令牌');
       const item = (root.data?.list || []).find(value => String(value.name).toLowerCase() === 'stoken') || root.data?.list?.[0];
       if (!item?.token) throw new Error('米游社未返回账号令牌');
@@ -199,32 +239,25 @@
     const mid = cookies.mid || cookies.account_mid_v2 || cookies.ltmid_v2;
     if (!stoken || !mid) throw new Error('米游社登录信息不完整，请重新扫码登录');
 
-    const refreshCookieToken = async () => {
-      const values = { stoken };
-      const response = await ats.request(`${COOKIE_TOKEN_API}?${query(values)}`, {
-        headers: requestHeaders({ stoken, mid }, { query: values, deviceId, deviceFp })
-      });
-      const data = check(response, '换取访问令牌').data || {};
-      if (!data.cookie_token) throw new Error('米游社未返回访问令牌');
-      accountId = data.uid || accountId;
-      cookies.cookie_token = data.cookie_token;
-    };
-    if (!cookies.cookie_token) await refreshCookieToken();
-    cookies.account_id = accountId;
-    cookies.stuid ||= accountId;
-    cookies.mid ||= mid;
-
-    const requestRoleList = async () => ats.request(ROLE_API, {
-      headers: requestHeaders({ account_id: accountId, cookie_token: cookies.cookie_token }, { deviceId, deviceFp })
+    const deviceId = cookies.qr_device_id || randomHex(32);
+    const response = await ats.request(ROLE_API, {
+      headers: {
+        Cookie: cookieText({ stuid: accountId, stoken, mid }),
+        DS: createDs('GET', {}, '', ROLE_APP_SALT, true),
+        Referer: 'https://app.mihoyo.com/',
+        'User-Agent': `Mozilla/5.0 (Linux; Android 13) miHoYoBBS/${ROLE_APP_VERSION}`,
+        'x-rpc-app_version': ROLE_APP_VERSION,
+        'x-rpc-device_id': deviceId,
+        'x-rpc-client_type': '2',
+        'x-rpc-app_id': 'ddxf5qt290cg'
+      }
     });
-    let response = await requestRoleList();
     let root;
     try {
       root = check(response, '读取游戏角色');
     } catch (error) {
-      await refreshCookieToken();
-      response = await requestRoleList();
-      root = check(response, '读取游戏角色');
+      if (error.retcode !== -100) throw error;
+      root = await loadWebRoles(accountId, stoken, mid, deviceId);
     }
     const roles = (root.data?.list || []).flatMap(item => {
       const game = item.game_biz?.startsWith('hk4e_') ? 'hk4e' : item.game_biz?.startsWith('hkrpg_') ? 'hkrpg' : null;
@@ -252,7 +285,7 @@
     const response = await ats.request(AUTHKEY_API, {
       method: 'POST',
       headers: {
-        ...requestHeaders({ stoken, mid }, { method: 'POST', body, salt: LK2_SALT, signOnly: true, deviceId: randomHex(32), deviceFp: randomHex(13) }),
+        ...requestHeaders({ stoken, mid }, { method: 'POST', body, salt: LK2_SALT, signOnly: true, deviceId: cookies.qr_device_id || randomHex(32), deviceFp: randomHex(13) }),
         'Content-Type': 'application/json; charset=UTF-8'
       },
       body
